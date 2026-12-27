@@ -15,8 +15,14 @@ jobs:
         run: |
           mkdir project
           unzip -q Pupue_updated.zip -d project
-          echo "=== Структура проекта ==="
+          echo "=== Структура ==="
           find project -maxdepth 4 -type f
+          echo "=== build.gradle (project) ==="
+          cat project/pupue/build.gradle || true
+          echo "=== build.gradle (app) ==="
+          cat project/pupue/app/build.gradle || true
+          echo "=== settings.gradle ==="
+          cat project/pupue/settings.gradle || true
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -29,10 +35,49 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Generate Gradle wrapper and build APK
+      - name: Patch project files
         working-directory: project/pupue
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+          # --- settings.gradle: добавляем репозитории и include ---
+          if ! grep -q "google()" settings.gradle 2>/dev/null; then
+            cat > settings.gradle <<'EOF'
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "pupue"
+include ':app'
+EOF
+          fi
+
+          # --- namespace в app/build.gradle (нужно для AGP 8+) ---
+          if ! grep -q "namespace" app/build.gradle; then
+            sed -i 's/android {/android {\n    namespace "com.pupue.newyear"/' app/build.gradle
+          fi
+
+          # --- добавить compileSdk/targetSdk если их нет ---
+          if ! grep -q "compileSdk" app/build.gradle; then
+            sed -i 's/android {/android {\n    compileSdk 34/' app/build.gradle
+          fi
+
+          echo "=== После патча: app/build.gradle ==="
+          cat app/build.gradle
+
+      - name: Generate wrapper and build APK
+        working-directory: project/pupue
+        run: |
           gradle wrapper --gradle-version 8.7
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
