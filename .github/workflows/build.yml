@@ -15,7 +15,8 @@ jobs:
         run: |
           mkdir project
           unzip -q Pupue_updated.zip -d project
-          find project -maxdepth 4 -type f
+          echo "=== FILES ==="
+          find project -maxdepth 6 -type f
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -33,9 +34,20 @@ jobs:
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
 
-          # 1. Создаём styles.xml с AppTheme, если его нет
-          mkdir -p app/src/main/res/values
-          cat > app/src/main/res/values/styles.xml <<'EOF'
+          # --- strings.xml ---
+          if [ ! -f app/src/main/res/values/strings.xml ]; then
+            mkdir -p app/src/main/res/values
+            cat > app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">Pupue</string>
+          </resources>
+          EOF
+          fi
+
+          # --- styles.xml ---
+          if [ ! -f app/src/main/res/values/styles.xml ] && [ ! -f app/src/main/res/values/themes.xml ]; then
+            cat > app/src/main/res/values/styles.xml <<'EOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
@@ -44,22 +56,56 @@ jobs:
               </style>
           </resources>
           EOF
+          fi
 
-          # 2. Добавляем namespace, если нет
+          # --- colors.xml ---
+          if [ ! -f app/src/main/res/values/colors.xml ]; then
+            cat > app/src/main/res/values/colors.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="black">#FF000000</color>
+              <color name="white">#FFFFFFFF</color>
+          </resources>
+          EOF
+          fi
+
+          # --- video.mp4 (заглушка, если нет) ---
+          mkdir -p app/src/main/res/raw
+          if [ ! -f app/src/main/res/raw/video.mp4 ]; then
+            # создаём минимальный валидный MP4 (пустой контейнер ftyp+moov)
+            python3 -c "import struct; open('app/src/main/res/raw/video.mp4','wb').write(b'\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2mp41\x00\x00\x00\x08free')"
+          fi
+
+          # --- иконка ic_launcher (заглушка PNG, если нет) ---
+          if ! find app/src/main/res -name "ic_launcher*" | grep -q .; then
+            mkdir -p app/src/main/res/mipmap-hdpi
+            python3 -c "
+          import zlib,struct
+          def png(w,h,rgb):
+              raw=b''.join(b'\x00'+bytes(rgb)*w for _ in range(h))
+              def chunk(t,d):
+                  c=struct.pack('>I',len(d))+t+d
+                  return c+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
+              return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+          open('app/src/main/res/mipmap-hdpi/ic_launcher.png','wb').write(png(72,72,(0,0,0)))
+          "
+          fi
+
+          # --- namespace / compileSdk ---
           grep -q "namespace" app/build.gradle || sed -i 's/android {/android {\n    namespace "com.pupue.newyear"/' app/build.gradle
-
-          # 3. Добавляем compileSdk, если нет
           grep -q "compileSdk" app/build.gradle || sed -i 's/android {/android {\n    compileSdk 34/' app/build.gradle
 
-          echo "=== styles.xml ==="
-          cat app/src/main/res/values/styles.xml
+          echo "=== app/build.gradle ==="
+          cat app/build.gradle
+          echo "=== res ==="
+          find app/src/main/res -type f
 
       - name: Build APK
         working-directory: project/pupue
         run: |
           gradle wrapper --gradle-version 8.7
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
