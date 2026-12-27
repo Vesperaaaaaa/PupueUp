@@ -15,18 +15,8 @@ jobs:
         run: |
           mkdir project
           unzip -q Pupue_updated.zip -d project
-
-      - name: Find Gradle project root
-        id: find
-        run: |
-          ROOT=$(find project -name "gradlew" -printf '%h\n' | head -n 1)
-          if [ -z "$ROOT" ]; then
-            echo "ERROR: gradlew not found inside ZIP!"
-            find project -maxdepth 4 -type f
-            exit 1
-          fi
-          echo "root=$ROOT" >> $GITHUB_OUTPUT
-          echo "Найден корень проекта: $ROOT"
+          echo "=== Структура проекта ==="
+          find project -maxdepth 4 -type f
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -34,15 +24,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Make gradlew executable
-        run: chmod +x ${{ steps.find.outputs.root }}/gradlew
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
 
-      - name: Build debug APK
-        working-directory: ${{ steps.find.outputs.root }}
-        run: ./gradlew assembleDebug --no-daemon
+      - name: Generate Gradle wrapper and build APK
+        working-directory: project/pupue
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          gradle wrapper --gradle-version 8.7
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
-          path: ${{ steps.find.outputs.root }}/app/build/outputs/apk/debug/*.apk
+          path: project/pupue/app/build/outputs/apk/debug/*.apk
