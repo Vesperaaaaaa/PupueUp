@@ -28,13 +28,31 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Prepare project
+      - name: Patch project
         working-directory: project/pupue
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
+
+          # 1. Создаём styles.xml с AppTheme, если его нет
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
+                  <item name="android:windowFullscreen">true</item>
+                  <item name="android:windowNoTitle">true</item>
+              </style>
+          </resources>
+          EOF
+
+          # 2. Добавляем namespace, если нет
           grep -q "namespace" app/build.gradle || sed -i 's/android {/android {\n    namespace "com.pupue.newyear"/' app/build.gradle
+
+          # 3. Добавляем compileSdk, если нет
           grep -q "compileSdk" app/build.gradle || sed -i 's/android {/android {\n    compileSdk 34/' app/build.gradle
-          cat app/build.gradle
+
+          echo "=== styles.xml ==="
+          cat app/src/main/res/values/styles.xml
 
       - name: Build APK
         working-directory: project/pupue
